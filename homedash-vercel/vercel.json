@@ -1,6 +1,0 @@
-{
-  "rewrites": [
-    { "source": "/", "destination": "/api/kindle" },
-    { "source": "/kindle.png", "destination": "/api/kindle" }
-  ]
-}

@@ -1,8 +1,0 @@
-[project]
-name = "homedash"
-version = "0.1.0"
-requires-python = ">=3.12"
-dependencies = ["Pillow", "tzdata"]
-
-[tool.vercel]
-entrypoint = "api.kindle:app"
