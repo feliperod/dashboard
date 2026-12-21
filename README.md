@@ -6,6 +6,8 @@ as a PNG on every request. No phone, no local network.
 - `/kindle.png`  -> rotated for the Kindle panel (1264x1680)
 - `/kindle.png?rot=ccw` -> rotate the other way (if mounted the other side)
 - `/kindle.png?rot=none` -> landscape preview (1680x1264)
+- `&lead=N` -> show the clock N seconds ahead (0-55), so a Kindle that
+  fetches a few seconds before the minute turns shows the new minute on time
 
 Weather: Open-Meteo (free, no key). Clock: server time in Europe/Copenhagen.
 

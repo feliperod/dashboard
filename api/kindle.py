@@ -2,7 +2,7 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # find sibling modules when loaded as api.kindle
 
 from io import BytesIO
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import parse_qs
 
 try:
@@ -19,8 +19,18 @@ MONTHS = ["January", "February", "March", "April", "May", "June", "July", "Augus
           "September", "October", "November", "December"]
 
 
+def _lead(query):
+    """Seconds to add to the clock (?lead=N, 0-55): lets a Kindle that fetches
+    just before the minute turns show the new minute on time."""
+    try:
+        return max(0, min(55, int(query.get("lead", ["0"])[0])))
+    except ValueError:
+        return 0
+
+
 def build_png(query):
     now = datetime.now(_TZ) if _TZ else datetime.utcnow()
+    now += timedelta(seconds=_lead(query))
     try:
         wx = weather.home_weather()
     except Exception as e:
