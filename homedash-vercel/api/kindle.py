@@ -1,15 +1,6 @@
-"""Vercel serverless function: render the HomeDash image (clock + Copenhagen
-weather) on each request and return it as a PNG.
-
-Routes (via vercel.json):
-  /kindle.png  -> rotated for the Kindle's native-portrait panel (1264x1680)
-  /home.png    -> landscape preview (1680x1264)
-Query: ?rot=cw|ccw|none to override rotation (default cw).
-"""
-from http.server import BaseHTTPRequestHandler
-from datetime import datetime
 from io import BytesIO
-from urllib.parse import urlparse, parse_qs
+from datetime import datetime
+from urllib.parse import parse_qs
 
 try:
     from zoneinfo import ZoneInfo
@@ -25,7 +16,7 @@ MONTHS = ["January", "February", "March", "April", "May", "June", "July", "Augus
           "September", "October", "November", "December"]
 
 
-def build_png(path, query):
+def build_png(query):
     now = datetime.now(_TZ) if _TZ else datetime.utcnow()
     try:
         wx = weather.home_weather()
@@ -36,8 +27,7 @@ def build_png(path, query):
          "date": "%s, %d %s" % (DAYS[now.weekday()], now.day, MONTHS[now.month - 1]),
          "weather": wx}
     img = render_home.render_image(d)
-    # rotation: /kindle.png defaults to cw (portrait panel); /home.png no rotation
-    rot = (query.get("rot", ["cw"])[0])   # default rotated for the Kindle; ?rot=none for landscape preview
+    rot = query.get("rot", ["cw"])[0]
     if rot == "cw":
         img = img.rotate(-90, expand=True)
     elif rot == "ccw":
@@ -47,21 +37,21 @@ def build_png(path, query):
     return buf.getvalue()
 
 
-class handler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        parsed = urlparse(self.path)
-        try:
-            png = build_png(parsed.path, parse_qs(parsed.query))
-            self.send_response(200)
-            self.send_header("Content-Type", "image/png")
-            self.send_header("Content-Length", str(len(png)))
-            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
-            self.end_headers()
-            self.wfile.write(png)
-        except Exception as e:
-            msg = ("render error: %s" % e).encode()
-            self.send_response(500)
-            self.send_header("Content-Type", "text/plain")
-            self.send_header("Content-Length", str(len(msg)))
-            self.end_headers()
-            self.wfile.write(msg)
+def app(environ, start_response):
+    try:
+        query = parse_qs(environ.get("QUERY_STRING", ""))
+        png = build_png(query)
+        start_response("200 OK", [
+            ("Content-Type", "image/png"),
+            ("Content-Length", str(len(png))),
+            ("Cache-Control", "no-cache, no-store, must-revalidate"),
+        ])
+        return [png]
+    except Exception as e:
+        import traceback
+        body = ("render error: %s\n%s" % (e, traceback.format_exc())).encode()
+        start_response("500 Internal Server Error", [
+            ("Content-Type", "text/plain"),
+            ("Content-Length", str(len(body))),
+        ])
+        return [body]
