@@ -57,10 +57,10 @@ def _run(data):
     # ---------- TOP: legend + hourly icons + temperature curve ----------
     fr = font(False, 32); fb = font(True, 32)
     lx = PADX
-    text(lx, CY + 492, "Today \u00b7 ", fr, GRAY, anchor="ls")
-    lx += tw("Today \u00b7 ", fr)
-    text(lx, CY + 492, "actual", fb, BLACK, anchor="ls")
-    lx += tw("actual", fb)
+    text(lx, CY + 492, "Next 24 h \u00b7 ", fr, GRAY, anchor="ls")
+    lx += tw("Next 24 h \u00b7 ", fr)
+    text(lx, CY + 492, "temperature", fb, BLACK, anchor="ls")
+    lx += tw("temperature", fb)
     text(lx, CY + 492, " solid, feels like dotted", fr, GRAY, anchor="ls")
     c = w.get("curve")
     if c:
@@ -93,6 +93,8 @@ def _run(data):
         wrest = tw(rest, fr)
         text(RX - wrest, IY + 368, cmp, fb, BLACK, anchor="rs")
         text(RX, IY + 368, rest, fr, INK, anchor="rs")
+    elif w.get("wind"):
+        text(RX, IY + 368, w["wind"], font(False, 44), INK, anchor="rs")
     cond = w.get("cond", "")
     summ = w.get("summary", "")
     condline = cond + (" \u00b7 " + summ if summ else "")
@@ -134,10 +136,13 @@ def _curve(d, c, S, text, tw, line, dy=0):
         text(W - pr + 12, y, str(t) + "\u00b0", fa, GRAY, anchor="lm")
         t += 3
 
+    # 'now' is an index into the series and may fall between two hours
     now = c.get("now", 12)
+    i0 = min(int(now), N - 1); i1 = min(i0 + 1, N - 1)
     nx = X(now)
-    # now vertical guide
-    for yy in range(int((row_y + 54) * S), int(plot_bot * S), int(12 * S)):
+    hours = c.get("hours", list(range(N)))
+    # now vertical guide (left out when 'now' sits on the left edge)
+    for yy in (range(int((row_y + 54) * S), int(plot_bot * S), int(12 * S)) if now >= 1 else ()):
         d.line([(nx * S, yy), (nx * S, yy + int(6 * S))], fill=MID, width=int(2 * S))
 
     # hourly glyphs every 2h
@@ -146,13 +151,13 @@ def _curve(d, c, S, text, tw, line, dy=0):
         cx = max(X(i), 36 * G)
         if i >= N - 2:
             cx = min(cx, W - pr - 28 * G)
-        night = (i < sr or i >= ss)
+        night = (hours[i] < sr or hours[i] >= ss)
         # scale the glyph by G: positions are divided by G, the pixel factor multiplied
         _glyph(d, cx / G, row_y / G, cond[i] if i < len(cond) else 3, night, S * G)
 
     # temperature paths
     past = [j for j in range(N) if j <= now]
-    fut = [j for j in range(N) if j >= now]
+    fut = [j for j in range(N) if j >= i0]
     _poly(d, feels, past, X, Y, S, fill=GRAY, wd=6, dotted=True)
     _poly(d, feels, fut, X, Y, S, fill=BLACK, wd=6, dotted=True)
     _poly(d, actual, past, X, Y, S, fill=70, wd=8, dotted=False)
@@ -166,14 +171,14 @@ def _curve(d, c, S, text, tw, line, dy=0):
         d.ellipse([((x - 9) * S, (y - 9) * S), ((x + 9) * S, (y + 9) * S)], fill=BLACK)
         text(x, y - 22, lab, font(True, 42), BLACK, anchor="mb")
     # now dot (white ring)
-    x = nx; y = Y(actual[now])
+    x = nx; y = Y(actual[i0] + (actual[i1] - actual[i0]) * (now - i0))
     d.ellipse([((x - 15) * S, (y - 15) * S), ((x + 15) * S, (y + 15) * S)], fill=WHITE)
     d.ellipse([((x - 13) * S, (y - 13) * S), ((x + 13) * S, (y + 13) * S)], fill=BLACK)
     d.ellipse([((x - 6) * S, (y - 6) * S), ((x + 6) * S, (y + 6) * S)], fill=WHITE)
 
     # bottom hour labels
-    for h in (0, 3, 6, 9, 12, 15, 18, 21):
-        text(X(h), plot_bot + 14, "%02d" % h, font(False, 34), GRAY, anchor="ma")
+    for i in range(0, N, 3):
+        text(X(i), plot_bot + 14, "%02d" % hours[i], font(False, 34), GRAY, anchor="ma")
 
 
 def _poly(d, series, idx, X, Y, S, fill, wd, dotted):
@@ -281,9 +286,10 @@ if __name__ == "__main__":
     sample = {
         "time": "18:02", "date": "Sunday, 20 December",
         "weather": {"temp": 5, "feels": 2, "cond": "Cloudy",
-            "summary": "rain this evening", "compare": "Milder",
-            "humidity": 86, "sunrise": "08:38", "sunset": "15:39",
-            "curve": {"now": 17, "sunriseH": 8, "sunsetH": 16,
+            "summary": "rain this evening", "wind": "Wind 4 m/s \u00b7 gusts 9",
+            "humidity": 86, "sunrise": "08:38", "sunset": "15:39", "updated": "17:30",
+            "curve": {"now": 0.1, "hours": [(18 + i) % 24 for i in range(24)],
+                "sunriseH": 8, "sunsetH": 16,
                 "actual": [3,3,3,3,3,3,4,4,4,5,5,6,6,6,6,6,5,5,5,4,4,4,4,4],
                 "feels":  [1,1,0,0,0,1,1,1,2,2,3,4,4,4,4,4,3,2,2,2,1,1,1,1],
                 "cond": cond}}}

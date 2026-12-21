@@ -9,7 +9,12 @@ as a PNG on every request. No phone, no local network.
 - `&lead=N` -> show the clock N seconds ahead (0-55), so a Kindle that
   fetches a few seconds before the minute turns shows the new minute on time
 
-Weather: Open-Meteo (free, no key). Clock: server time in Europe/Copenhagen.
+Weather: MET Norway Locationforecast (free, no key), fetched at most once an
+hour per warm instance; the current values are interpolated between the hourly
+points on every request. Feels like is MET's apparent temperature (wind chill
+in the cold). MET's terms ask for a User-Agent with a contact: set
+`MET_USER_AGENT` in the Vercel project, e.g. `HomeDash/1.0 you@example.com`.
+Clock: server time in Europe/Copenhagen.
 
 ## Deploy (fastest: Vercel CLI)
 1. Install the CLI:  `npm i -g vercel`

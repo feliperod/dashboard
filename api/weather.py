@@ -1,97 +1,180 @@
-"""Copenhagen weather for the e-ink image: current + 24h curve + humidity,
-sun times, yesterday comparison and a short summary. One Open-Meteo call,
-no API key. Pure stdlib."""
-import json, ssl, time, urllib.parse, urllib.request
-from datetime import date, timedelta
+"""Copenhagen weather for the e-ink image, from MET Norway's Locationforecast
+(free, no key; limits are per app, identified by the User-Agent, not per IP).
 
-LAT = 55.6761
+The forecast is fetched at most once an hour and kept on the warm serverless
+instance. Each request then reads the current values from it, interpolating
+between the hourly points, so the panel keeps moving between fetches.
+Pure stdlib."""
+import json, math, os, ssl, time, urllib.request
+from datetime import datetime, timedelta, timezone
+
+try:
+    from zoneinfo import ZoneInfo
+    TZ = ZoneInfo("Europe/Copenhagen")
+except Exception:          # no tz database: fall back to UTC
+    TZ = timezone.utc
+
+LAT = 55.6761              # MET Norway asks for at most 4 decimals
 LON = 12.5683
-TZ = "Europe/Copenhagen"
-UA = "HomeDash/1.0"
+URL = ("https://api.met.no/weatherapi/locationforecast/2.0/complete"
+       "?lat=%.4f&lon=%.4f" % (LAT, LON))
+# MET Norway's terms ask for a User-Agent that names the app and a contact
+# (a website or an email). Set MET_USER_AGENT in the Vercel project to add one.
+UA = os.environ.get("MET_USER_AGENT", "HomeDash/1.0 (wall Kindle dashboard)")
 
-WCODE = {0: "Clear", 1: "Mainly clear", 2: "Partly cloudy", 3: "Cloudy", 45: "Fog", 48: "Fog",
-         51: "Drizzle", 53: "Drizzle", 55: "Drizzle", 61: "Rain", 63: "Rain", 65: "Heavy rain",
-         71: "Snow", 73: "Snow", 75: "Snow", 80: "Showers", 81: "Showers", 82: "Showers", 95: "Storm"}
+CACHE_TTL = 60 * 60        # fetch the forecast at most once an hour
+
+# MET symbol (without _day/_night) -> (WMO-style code used by the glyphs, label)
+SYMBOLS = {
+    "clearsky": (0, "Clear"), "fair": (1, "Mainly clear"),
+    "partlycloudy": (2, "Partly cloudy"), "cloudy": (3, "Cloudy"), "fog": (45, "Fog"),
+    "lightrain": (51, "Light rain"), "lightrainshowers": (51, "Light showers"),
+    "rain": (61, "Rain"), "rainshowers": (80, "Showers"),
+    "heavyrain": (65, "Heavy rain"), "heavyrainshowers": (82, "Heavy showers"),
+    "lightsleet": (71, "Sleet"), "sleet": (71, "Sleet"), "heavysleet": (71, "Sleet"),
+    "lightsleetshowers": (71, "Sleet"), "sleetshowers": (71, "Sleet"),
+    "heavysleetshowers": (71, "Sleet"),
+    "lightsnow": (71, "Light snow"), "snow": (73, "Snow"), "heavysnow": (75, "Heavy snow"),
+    "lightsnowshowers": (71, "Snow showers"), "snowshowers": (73, "Snow showers"),
+    "heavysnowshowers": (75, "Snow showers"),
+}
 
 
-def _getj(url, timeout=20):
+def _symbol(sym):
+    base = (sym or "").split("_")[0]
+    if "thunder" in base:
+        return 95, "Thunder"
+    return SYMBOLS.get(base, (3, ""))
+
+
+def wind_chill(t, wind_ms):
+    """Feels-like temperature (Environment Canada / NWS wind chill), used when
+    MET leaves out apparent_air_temperature."""
+    v = wind_ms * 3.6
+    if t > 10 or v <= 4.8:
+        return t
+    p = v ** 0.16
+    return 13.12 + 0.6215 * t - 11.37 * p + 0.3965 * t * p
+
+
+def sun_times(day, lat=LAT, lon=LON):
+    """Local sunrise and sunset for a date (NOAA approximation, about 1 min)."""
+    n = day.timetuple().tm_yday
+    g = 2 * math.pi / 365 * (n - 1)
+    eqt = 229.18 * (0.000075 + 0.001868 * math.cos(g) - 0.032077 * math.sin(g)
+                    - 0.014615 * math.cos(2 * g) - 0.040849 * math.sin(2 * g))
+    decl = (0.006918 - 0.399912 * math.cos(g) + 0.070257 * math.sin(g)
+            - 0.006758 * math.cos(2 * g) + 0.000907 * math.sin(2 * g)
+            - 0.002697 * math.cos(3 * g) + 0.00148 * math.sin(3 * g))
+    la = math.radians(lat)
+    x = (math.cos(math.radians(90.833)) / (math.cos(la) * math.cos(decl))
+         - math.tan(la) * math.tan(decl))
+    if abs(x) > 1:         # polar day or night
+        return None, None
+    ha = math.degrees(math.acos(x))
+    midnight = datetime(day.year, day.month, day.day, tzinfo=timezone.utc)
+    rise = midnight + timedelta(minutes=720 - 4 * (lon + ha) - eqt)
+    sset = midnight + timedelta(minutes=720 - 4 * (lon - ha) - eqt)
+    return rise.astimezone(TZ), sset.astimezone(TZ)
+
+
+def _getj(url, timeout=15):
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     with urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context()) as r:
         return json.loads(r.read())
 
 
-def home_weather(lat=LAT, lon=LON, tz=TZ):
-    w = _getj(f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
-              f"&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code"
-              f"&hourly=temperature_2m,apparent_temperature,weather_code"
-              f"&daily=sunrise,sunset"
-              f"&past_days=1&forecast_days=2&timezone={urllib.parse.quote(tz)}")
-    cur = w["current"]; hr = w["hourly"]; dl = w["daily"]
-    now_iso = cur["time"]
-    today = now_iso[:10]
-    now_h = int(now_iso[11:13])
-    idx = [i for i, t in enumerate(hr["time"]) if t[:10] == today]
-    idx.sort(key=lambda i: int(hr["time"][i][11:13]))
-    actual = [round(hr["temperature_2m"][i]) for i in idx]
-    feels = [round(hr["apparent_temperature"][i]) for i in idx]
-    cond = [hr["weather_code"][i] for i in idx]
-    while len(actual) < 24:
-        actual.insert(0, actual[0]); feels.insert(0, feels[0]); cond.insert(0, cond[0])
-    actual = actual[:24]; feels = feels[:24]; cond = cond[:24]
-
-    def hhmm(iso):
-        return iso[11:16] if iso else ""
-    sr_iso = next((dl["sunrise"][i] for i in range(len(dl["time"])) if dl["time"][i] == today), "")
-    ss_iso = next((dl["sunset"][i] for i in range(len(dl["time"])) if dl["time"][i] == today), "")
-    sunrise, sunset = hhmm(sr_iso), hhmm(ss_iso)
-    srH = int(sr_iso[11:13]) if sr_iso else 8
-    ssH = int(ss_iso[11:13]) if ss_iso else 16
-
-    compare = ""
-    try:
-        yest = (date.fromisoformat(today) - timedelta(days=1)).isoformat()
-        yi = next(i for i, t in enumerate(hr["time"]) if t[:10] == yest and int(t[11:13]) == now_h)
-        diff = cur["apparent_temperature"] - hr["apparent_temperature"][yi]
-        if diff >= 1.0:
-            compare = "Milder"
-        elif diff <= -1.0:
-            compare = "Colder"
-    except Exception:
-        pass
-
-    summary = ""
-    rain = [(h, cond[h]) for h in range(now_h + 1, 24) if cond[h] >= 51]
-    if rain:
-        h0, cc0 = rain[0]
-        kind = "snow" if 71 <= cc0 <= 86 else ("drizzle" if 51 <= cc0 <= 57 else "rain")
-        bucket = "this morning" if h0 < 12 else ("this afternoon" if h0 < 17 else "this evening")
-        summary = f"{kind} {bucket}"
-    elif cond[now_h] >= 51:
-        summary = "clearing later"
-
-    return {"updated": hhmm(now_iso), "temp": round(cur["temperature_2m"]), "feels": round(cur["apparent_temperature"]),
-            "cond": WCODE.get(cur["weather_code"], ""), "summary": summary, "compare": compare,
-            "humidity": round(cur["relative_humidity_2m"]), "sunrise": sunrise, "sunset": sunset,
-            "curve": {"now": now_h, "sunriseH": srH, "sunsetH": ssH,
-                      "actual": actual, "feels": feels, "cond": cond}}
+def fetch_forecast():
+    """Hourly points from MET Norway: list of dicts with local time 't'."""
+    d = _getj(URL)
+    pts = []
+    for e in d["properties"]["timeseries"]:
+        nxt = e["data"].get("next_1_hours")
+        if not nxt:        # past ~2.5 days MET gives 6-hourly steps only
+            break
+        det = e["data"]["instant"]["details"]
+        t = datetime.fromisoformat(e["time"].replace("Z", "+00:00")).astimezone(TZ)
+        temp = det["air_temperature"]
+        wind = det.get("wind_speed", 0.0)
+        feels = det.get("apparent_air_temperature")
+        if feels is None:
+            feels = wind_chill(temp, wind)
+        code, label = _symbol(nxt["summary"]["symbol_code"])
+        pts.append({"t": t, "temp": temp, "feels": feels, "rh": det.get("relative_humidity"),
+                    "wind": wind, "gust": det.get("wind_speed_of_gust"),
+                    "code": code, "label": label})
+    updated = d["properties"]["meta"].get("updated_at")
+    if updated:
+        updated = datetime.fromisoformat(updated.replace("Z", "+00:00")).astimezone(TZ)
+    return {"points": pts, "updated": updated}
 
 
-# Cache between requests on a warm serverless instance. The panel asks every
-# minute, but the weather only needs refreshing every half hour. A cold start
-# fetches again. On a failed fetch the last good data is shown.
-CACHE_TTL = 30 * 60
 _cache = {"at": 0.0, "data": None}
 
 
-def cached_home_weather():
+def cached_forecast():
     now = time.time()
     if _cache["data"] is not None and now - _cache["at"] < CACHE_TTL:
         return _cache["data"]
     try:
-        data = home_weather()
+        data = fetch_forecast()
     except Exception:
-        if _cache["data"] is not None:
+        if _cache["data"] is not None:   # keep showing the last good forecast
             return _cache["data"]
         raise
     _cache["at"] = now; _cache["data"] = data
     return data
+
+
+def home_weather(now=None):
+    """Data for the panel, computed for 'now' from the cached forecast."""
+    fc = cached_forecast()
+    now = now or datetime.now(TZ)
+    pts = [p for p in fc["points"] if p["t"] > now - timedelta(hours=1)]
+    if not pts:
+        raise ValueError("forecast has no points from the current hour on")
+    p0 = pts[0]
+    p1 = pts[1] if len(pts) > 1 else p0
+    f = min(max((now - p0["t"]).total_seconds() / 3600, 0.0), 1.0)
+
+    def lerp(k):
+        a, b = p0[k], p1[k]
+        if a is None or b is None:
+            return a if b is None else b
+        return a + (b - a) * f
+
+    win = pts[:24]
+    hours = [p["t"].hour for p in win]
+    cond = [p["code"] for p in win]
+
+    rise, sset = sun_times(now.date())
+    summary = ""
+    wet = [i for i in range(1, len(win)) if cond[i] >= 51]
+    if wet:
+        h0, c0 = hours[wet[0]], cond[wet[0]]
+        kind = ("snow" if 71 <= c0 <= 86 else
+                "light rain" if 51 <= c0 <= 57 else "rain")
+        when = ("tonight" if h0 < 6 or h0 >= 22 else "this morning" if h0 < 12
+                else "this afternoon" if h0 < 17 else "this evening")
+        if wet[0] > 1 and win[wet[0]]["t"].date() != now.date() and h0 >= 6:
+            when = "tomorrow"
+        summary = f"{kind} {when}"
+    elif cond[0] >= 51:
+        summary = "clearing later"
+
+    wind = lerp("wind"); gust = lerp("gust")
+    windline = "Wind %d m/s" % round(wind)
+    if gust is not None and round(gust) > round(wind):
+        windline += " \u00b7 gusts %d" % round(gust)
+
+    hm = lambda t: t.strftime("%H:%M") if t else "--:--"
+    return {"updated": hm(fc["updated"]) if fc["updated"] else "",
+            "temp": round(lerp("temp")), "feels": round(lerp("feels")),
+            "cond": p0["label"], "summary": summary, "wind": windline,
+            "humidity": round(lerp("rh")) if lerp("rh") is not None else "--",
+            "sunrise": hm(rise), "sunset": hm(sset),
+            "curve": {"now": f, "hours": hours,
+                      "sunriseH": rise.hour if rise else 8, "sunsetH": sset.hour if sset else 16,
+                      "actual": [round(p["temp"], 1) for p in win],
+                      "feels": [round(p["feels"], 1) for p in win],
+                      "cond": cond}}
