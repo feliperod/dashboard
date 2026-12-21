@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 # Device panel: Oasis 10 is 1264x1680 portrait; wall-mounted sideways => landscape 1680x1264
 W, H = 1680, 1264
-SS = 2  # supersample factor
+SS = 1  # supersample factor (1 = no supersampling, keeps render light)
 
 # Fonts: Liberation Sans is metric-compatible with Arial/Helvetica.
 FONT_DIRS = [
