@@ -50,57 +50,60 @@ def _run(data):
 
     PADX = 52
     RX = W - PADX
+    # The Kindle hangs high on the wall, so the curve sits on top and the
+    # clock / weather block at the bottom, closer to eye level.
+    CY = -435   # vertical offset of the curve section
+    IY = 800    # vertical offset of the clock / weather section
+    # ---------- TOP: legend + hourly icons + temperature curve ----------
+    fr = font(False, 32); fb = font(True, 32)
+    lx = PADX
+    text(lx, CY + 492, "Today \u00b7 ", fr, GRAY, anchor="ls")
+    lx += tw("Today \u00b7 ", fr)
+    text(lx, CY + 492, "actual", fb, BLACK, anchor="ls")
+    lx += tw("actual", fb)
+    text(lx, CY + 492, " solid, feels like dotted", fr, GRAY, anchor="ls")
+    c = w.get("curve")
+    if c:
+        _curve(d, c, S, text, tw, line, CY)
+
+    # ---------- divider between curve and info ----------
+    line(PADX, IY + 10, W - PADX, IY + 10, FAINT, 2)
+
     # Text positions below are baselines (anchor "ls"/"rs") so sizes can change
     # without lines colliding.
-    # ---------- TOP LEFT: clock, date, humidity / sun ----------
-    text(PADX, 240, data.get("time", "--:--"), font(True, 270), BLACK, anchor="ls")
-    text(PADX, 320, data.get("date", ""), font(False, 56), INK, anchor="ls")
+    # ---------- BOTTOM LEFT: clock, date, humidity / sun ----------
+    text(PADX, IY + 240, data.get("time", "--:--"), font(True, 270), BLACK, anchor="ls")
+    text(PADX, IY + 320, data.get("date", ""), font(False, 56), INK, anchor="ls")
     meta = "Humidity %s%%   \u2191 %s   \u2193 %s" % (
         w.get("humidity", "--"), w.get("sunrise", "--:--"), w.get("sunset", "--:--"))
-    text(PADX, 392, meta, font(False, 44), GRAY, anchor="ls")
+    text(PADX, IY + 392, meta, font(False, 44), GRAY, anchor="ls")
 
-    # ---------- TOP RIGHT: weather ----------
-    text(RX, 60, "Copenhagen", font(False, 40), GRAY, anchor="rs")
-    text(RX, 240, str(w.get("temp", "--")) + "\u00b0", font(True, 200), BLACK, anchor="rs")
-    text(RX, 310, "Feels " + str(w.get("feels", "--")) + "\u00b0", font(True, 60), BLACK, anchor="rs")
+    # ---------- BOTTOM RIGHT: weather ----------
+    text(RX, IY + 60, "Copenhagen", font(False, 40), GRAY, anchor="rs")
+    text(RX, IY + 240, str(w.get("temp", "--")) + "\u00b0", font(True, 200), BLACK, anchor="rs")
+    text(RX, IY + 310, "Feels " + str(w.get("feels", "--")) + "\u00b0", font(True, 60), BLACK, anchor="rs")
     # "Milder than yesterday" with first word bold
     cmp = w.get("compare", "")
     if cmp:
         fb = font(True, 44); fr = font(False, 44)
         rest = " than yesterday"
         wrest = tw(rest, fr)
-        text(RX - wrest, 368, cmp, fb, BLACK, anchor="rs")
-        text(RX, 368, rest, fr, INK, anchor="rs")
+        text(RX - wrest, IY + 368, cmp, fb, BLACK, anchor="rs")
+        text(RX, IY + 368, rest, fr, INK, anchor="rs")
     cond = w.get("cond", "")
     summ = w.get("summary", "")
     condline = cond + (" \u00b7 " + summ if summ else "")
-    text(RX, 420, condline, font(False, 40), GRAY, anchor="rs")
+    text(RX, IY + 420, condline, font(False, 40), GRAY, anchor="rs")
 
-    # ---------- divider under top block ----------
-    line(PADX, 448, W - PADX, 448, FAINT, 2)
-
-    # ---------- lead ----------
-    fr = font(False, 32); fb = font(True, 32)
-    lx = PADX
-    text(lx, 492, "Today \u00b7 ", fr, GRAY, anchor="ls")
-    lx += tw("Today \u00b7 ", fr)
-    text(lx, 492, "actual", fb, BLACK, anchor="ls")
-    lx += tw("actual", fb)
-    text(lx, 492, " solid, feels like dotted", fr, GRAY, anchor="ls")
-
-    # ---------- curve geometry ----------
-    c = w.get("curve")
-    if c:
-        _curve(d, c, S, text, tw, line)
     img = img.resize((W, H), Image.LANCZOS)
     return img
 
 
-def _curve(d, c, S, text, tw, line):
+def _curve(d, c, S, text, tw, line, dy=0):
     pl, pr = 52, 92
-    row_y = 568          # hourly icon row center
-    plot_top = 660
-    plot_bot = 1170
+    row_y = 568 + dy     # hourly icon row center
+    plot_top = 660 + dy
+    plot_bot = 1170 + dy
     G = 1.5              # glyph scale
     actual = c["actual"]; feels = c["feels"]; cond = c.get("cond", [3] * 24)
     N = len(actual)
