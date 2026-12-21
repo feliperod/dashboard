@@ -32,7 +32,7 @@ def build_png(query):
     now = datetime.now(_TZ) if _TZ else datetime.utcnow()
     now += timedelta(seconds=_lead(query))
     try:
-        wx = weather.home_weather()
+        wx = weather.cached_home_weather()
     except Exception as e:
         print("weather error:", e)
         wx = {}

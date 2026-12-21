@@ -79,7 +79,10 @@ def _run(data):
     text(PADX, IY + 392, meta, font(False, 44), GRAY, anchor="ls")
 
     # ---------- BOTTOM RIGHT: weather ----------
-    text(RX, IY + 60, "Copenhagen", font(False, 40), GRAY, anchor="rs")
+    place = "Copenhagen"
+    if w.get("updated"):
+        place += " \u00b7 updated " + w["updated"]   # time of the Open-Meteo data
+    text(RX, IY + 60, place, font(False, 40), GRAY, anchor="rs")
     text(RX, IY + 240, str(w.get("temp", "--")) + "\u00b0", font(True, 200), BLACK, anchor="rs")
     text(RX, IY + 310, "Feels " + str(w.get("feels", "--")) + "\u00b0", font(True, 60), BLACK, anchor="rs")
     # "Milder than yesterday" with first word bold
@@ -157,7 +160,8 @@ def _curve(d, c, S, text, tw, line, dy=0):
 
     # H / L markers
     hiI = actual.index(max(actual)); loI = actual.index(min(actual))
-    for i, lab in ((hiI, "H"), (loI, "L")):
+    marks = ((hiI, "H"),) if hiI == loI else ((hiI, "H"), (loI, "L"))
+    for i, lab in marks:
         x = X(i); y = Y(actual[i])
         d.ellipse([((x - 9) * S, (y - 9) * S), ((x + 9) * S, (y + 9) * S)], fill=BLACK)
         text(x, y - 22, lab, font(True, 42), BLACK, anchor="mb")

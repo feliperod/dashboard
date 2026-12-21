@@ -1,7 +1,7 @@
 """Copenhagen weather for the e-ink image: current + 24h curve + humidity,
 sun times, yesterday comparison and a short summary. One Open-Meteo call,
 no API key. Pure stdlib."""
-import json, ssl, urllib.parse, urllib.request
+import json, ssl, time, urllib.parse, urllib.request
 from datetime import date, timedelta
 
 LAT = 55.6761
@@ -69,8 +69,29 @@ def home_weather(lat=LAT, lon=LON, tz=TZ):
     elif cond[now_h] >= 51:
         summary = "clearing later"
 
-    return {"temp": round(cur["temperature_2m"]), "feels": round(cur["apparent_temperature"]),
+    return {"updated": hhmm(now_iso), "temp": round(cur["temperature_2m"]), "feels": round(cur["apparent_temperature"]),
             "cond": WCODE.get(cur["weather_code"], ""), "summary": summary, "compare": compare,
             "humidity": round(cur["relative_humidity_2m"]), "sunrise": sunrise, "sunset": sunset,
             "curve": {"now": now_h, "sunriseH": srH, "sunsetH": ssH,
                       "actual": actual, "feels": feels, "cond": cond}}
+
+
+# Cache between requests on a warm serverless instance. The panel asks every
+# minute, but the weather only needs refreshing every half hour. A cold start
+# fetches again. On a failed fetch the last good data is shown.
+CACHE_TTL = 30 * 60
+_cache = {"at": 0.0, "data": None}
+
+
+def cached_home_weather():
+    now = time.time()
+    if _cache["data"] is not None and now - _cache["at"] < CACHE_TTL:
+        return _cache["data"]
+    try:
+        data = home_weather()
+    except Exception:
+        if _cache["data"] is not None:
+            return _cache["data"]
+        raise
+    _cache["at"] = now; _cache["data"] = data
+    return data
