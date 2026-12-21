@@ -1,0 +1,25 @@
+# HomeDash on Vercel
+
+A serverless function renders the wall dashboard (clock + Copenhagen weather)
+as a PNG on every request. No phone, no local network.
+
+- `/kindle.png`  -> rotated for the Kindle panel (1264x1680)
+- `/kindle.png?rot=ccw` -> rotate the other way (if mounted the other side)
+- `/kindle.png?rot=none` -> landscape preview (1680x1264)
+
+Weather: Open-Meteo (free, no key). Clock: server time in Europe/Copenhagen.
+
+## Deploy (fastest: Vercel CLI)
+1. Install the CLI:  `npm i -g vercel`
+2. In this folder:   `vercel`   (log in once via the browser, accept defaults)
+3. Promote to a stable URL:  `vercel --prod`
+4. Your URL is shown, like `https://homedash-xyz.vercel.app`
+   Test it: open `https://<your-url>/kindle.png` in a browser.
+
+## Or deploy from GitHub
+1. Push this folder to a new GitHub repo.
+2. On vercel.com: Add New > Project > import the repo > Deploy.
+3. Open `https://<your-url>/kindle.png` to test.
+
+## Point the Kindle at it
+Put the `/kindle.png` URL in the Kindle scriptlet's SERVER line.
