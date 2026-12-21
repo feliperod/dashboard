@@ -49,44 +49,44 @@ def _run(data):
         d.line([(x1 * S, y1 * S), (x2 * S, y2 * S)], fill=fill, width=int(wd * S))
 
     PADX = 52
-    # ---------- TOP LEFT: clock + date ----------
-    fc = font(True, 150)
-    text(PADX, 40, data.get("time", "--:--"), fc, BLACK)
-    text(PADX, 210, data.get("date", ""), font(False, 30), GRAY)
+    RX = W - PADX
+    # Text positions below are baselines (anchor "ls"/"rs") so sizes can change
+    # without lines colliding.
+    # ---------- TOP LEFT: clock, date, humidity / sun ----------
+    text(PADX, 240, data.get("time", "--:--"), font(True, 270), BLACK, anchor="ls")
+    text(PADX, 320, data.get("date", ""), font(False, 56), INK, anchor="ls")
+    meta = "Humidity %s%%   \u2191 %s   \u2193 %s" % (
+        w.get("humidity", "--"), w.get("sunrise", "--:--"), w.get("sunset", "--:--"))
+    text(PADX, 392, meta, font(False, 44), GRAY, anchor="ls")
 
     # ---------- TOP RIGHT: weather ----------
-    RX = W - PADX
-    text(RX, 48, "Copenhagen", font(False, 28), GRAY, anchor="ra")
-    text(RX, 70, str(w.get("temp", "--")) + "\u00b0", font(True, 128), BLACK, anchor="ra")
-    text(RX, 205, "Feels " + str(w.get("feels", "--")) + "\u00b0", font(True, 34), BLACK, anchor="ra")
+    text(RX, 60, "Copenhagen", font(False, 40), GRAY, anchor="rs")
+    text(RX, 240, str(w.get("temp", "--")) + "\u00b0", font(True, 200), BLACK, anchor="rs")
+    text(RX, 310, "Feels " + str(w.get("feels", "--")) + "\u00b0", font(True, 60), BLACK, anchor="rs")
     # "Milder than yesterday" with first word bold
     cmp = w.get("compare", "")
     if cmp:
-        fb = font(True, 28); fr = font(False, 28)
+        fb = font(True, 44); fr = font(False, 44)
         rest = " than yesterday"
-        wrest = tw(rest, fr); wcmp = tw(cmp, fb)
-        text(RX - wrest, 262, cmp, fb, BLACK, anchor="ra")
-        text(RX, 262, rest, fr, INK, anchor="ra")
+        wrest = tw(rest, fr)
+        text(RX - wrest, 368, cmp, fb, BLACK, anchor="rs")
+        text(RX, 368, rest, fr, INK, anchor="rs")
     cond = w.get("cond", "")
     summ = w.get("summary", "")
     condline = cond + (" \u00b7 " + summ if summ else "")
-    text(RX, 300, condline, font(False, 26), MID, anchor="ra")
-    # humidity / sun times
-    meta = "Humidity %s%%   \u2191 %s   \u2193 %s" % (
-        w.get("humidity", "--"), w.get("sunrise", "--:--"), w.get("sunset", "--:--"))
-    text(RX, 338, meta, font(False, 24), MID, anchor="ra")
+    text(RX, 420, condline, font(False, 40), GRAY, anchor="rs")
 
     # ---------- divider under top block ----------
-    line(PADX, 395, W - PADX, 395, HAIR, 1.5)
+    line(PADX, 448, W - PADX, 448, FAINT, 2)
 
     # ---------- lead ----------
-    fr = font(False, 24); fb = font(True, 24)
+    fr = font(False, 32); fb = font(True, 32)
     lx = PADX
-    text(lx, 418, "Today \u00b7 ", fr, MID)
+    text(lx, 492, "Today \u00b7 ", fr, GRAY, anchor="ls")
     lx += tw("Today \u00b7 ", fr)
-    text(lx, 418, "actual", fb, GRAY)
+    text(lx, 492, "actual", fb, BLACK, anchor="ls")
     lx += tw("actual", fb)
-    text(lx, 418, " solid, feels like dotted", fr, MID)
+    text(lx, 492, " solid, feels like dotted", fr, GRAY, anchor="ls")
 
     # ---------- curve geometry ----------
     c = w.get("curve")
@@ -98,9 +98,10 @@ def _run(data):
 
 def _curve(d, c, S, text, tw, line):
     pl, pr = 52, 92
-    row_y = 505          # hourly icon row center
-    plot_top = 590
-    plot_bot = 1130
+    row_y = 568          # hourly icon row center
+    plot_top = 660
+    plot_bot = 1170
+    G = 1.5              # glyph scale
     actual = c["actual"]; feels = c["feels"]; cond = c.get("cond", [3] * 24)
     N = len(actual)
     allv = actual + feels
@@ -115,56 +116,57 @@ def _curve(d, c, S, text, tw, line):
         return plot_top + (1 - (v - lo) / (hi - lo)) * (plot_bot - plot_top)
 
     # separators around the hourly row
-    line(0, row_y - 42, W, row_y - 42, HAIR, 1.5)
-    line(0, row_y + 42, W, row_y + 42, HAIR, 1.5)
+    line(0, row_y - 50, W, row_y - 50, FAINT, 2)
+    line(0, row_y + 50, W, row_y + 50, FAINT, 2)
 
     # gridlines + right axis labels
-    fa = font(False, 26)
+    fa = font(False, 34)
     t = lo
     while t <= hi:
         y = Y(t)
         line(pl, y, W - pr, y, FAINT, 1)
-        text(W - pr + 12, y, str(t) + "\u00b0", fa, LT, anchor="lm")
+        text(W - pr + 12, y, str(t) + "\u00b0", fa, GRAY, anchor="lm")
         t += 3
 
     now = c.get("now", 12)
     nx = X(now)
     # now vertical guide
-    for yy in range(int((row_y + 46) * S), int(plot_bot * S), int(10 * S)):
-        d.line([(nx * S, yy), (nx * S, yy + int(5 * S))], fill=LT, width=max(1, S))
+    for yy in range(int((row_y + 54) * S), int(plot_bot * S), int(12 * S)):
+        d.line([(nx * S, yy), (nx * S, yy + int(6 * S))], fill=MID, width=int(2 * S))
 
     # hourly glyphs every 2h
     sr = c.get("sunriseH", 8); ss = c.get("sunsetH", 16)
     for i in range(0, N, 2):
-        cx = max(X(i), 36)
+        cx = max(X(i), 36 * G)
         if i >= N - 2:
-            cx = min(cx, W - pr - 28)
+            cx = min(cx, W - pr - 28 * G)
         night = (i < sr or i >= ss)
-        _glyph(d, cx, row_y, cond[i] if i < len(cond) else 3, night, S)
+        # scale the glyph by G: positions are divided by G, the pixel factor multiplied
+        _glyph(d, cx / G, row_y / G, cond[i] if i < len(cond) else 3, night, S * G)
 
     # temperature paths
     past = [j for j in range(N) if j <= now]
     fut = [j for j in range(N) if j >= now]
-    _poly(d, feels, past, X, Y, S, fill=LT, wd=4, dotted=True)
-    _poly(d, feels, fut, X, Y, S, fill=INK, wd=4, dotted=True)
-    _poly(d, actual, past, X, Y, S, fill=MID, wd=5, dotted=False)
-    _poly(d, actual, fut, X, Y, S, fill=BLACK, wd=5, dotted=False)
+    _poly(d, feels, past, X, Y, S, fill=GRAY, wd=6, dotted=True)
+    _poly(d, feels, fut, X, Y, S, fill=BLACK, wd=6, dotted=True)
+    _poly(d, actual, past, X, Y, S, fill=70, wd=8, dotted=False)
+    _poly(d, actual, fut, X, Y, S, fill=BLACK, wd=8, dotted=False)
 
     # H / L markers
     hiI = actual.index(max(actual)); loI = actual.index(min(actual))
     for i, lab in ((hiI, "H"), (loI, "L")):
         x = X(i); y = Y(actual[i])
-        d.ellipse([((x - 7) * S, (y - 7) * S), ((x + 7) * S, (y + 7) * S)], fill=BLACK)
-        text(x, y - 20, lab, font(True, 30), BLACK, anchor="mb")
+        d.ellipse([((x - 9) * S, (y - 9) * S), ((x + 9) * S, (y + 9) * S)], fill=BLACK)
+        text(x, y - 22, lab, font(True, 42), BLACK, anchor="mb")
     # now dot (white ring)
     x = nx; y = Y(actual[now])
-    d.ellipse([((x - 11) * S, (y - 11) * S), ((x + 11) * S, (y + 11) * S)], fill=WHITE)
-    d.ellipse([((x - 10) * S, (y - 10) * S), ((x + 10) * S, (y + 10) * S)], fill=BLACK)
-    d.ellipse([((x - 5) * S, (y - 5) * S), ((x + 5) * S, (y + 5) * S)], fill=WHITE)
+    d.ellipse([((x - 15) * S, (y - 15) * S), ((x + 15) * S, (y + 15) * S)], fill=WHITE)
+    d.ellipse([((x - 13) * S, (y - 13) * S), ((x + 13) * S, (y + 13) * S)], fill=BLACK)
+    d.ellipse([((x - 6) * S, (y - 6) * S), ((x + 6) * S, (y + 6) * S)], fill=WHITE)
 
     # bottom hour labels
     for h in (0, 3, 6, 9, 12, 15, 18, 21):
-        text(X(h), plot_bot + 16, "%02d" % h, font(False, 26), LT, anchor="ma")
+        text(X(h), plot_bot + 14, "%02d" % h, font(False, 34), GRAY, anchor="ma")
 
 
 def _poly(d, series, idx, X, Y, S, fill, wd, dotted):
@@ -176,7 +178,7 @@ def _poly(d, series, idx, X, Y, S, fill, wd, dotted):
         return
     # dotted: sample along the polyline
     step = 11.0
-    gap = 9.0
+    gap = 13.0
     acc = 0.0
     draw_on = True
     for k in range(len(pts) - 1):
@@ -200,7 +202,7 @@ def _glyph(d, x, y, code, night, S):
         (_moon if night else _sun)(d, x, y, S)
     elif code == 2:
         (_moon(d, x + 8, y - 6, S, r=11) if night else _sun(d, x + 8, y - 8, S, r=9))
-        _cloud(d, x - 4, y + 4, S, s=0.85, fill=LT)
+        _cloud(d, x - 4, y + 4, S, s=0.85, fill=MID)
     elif code in (3, 45, 48):
         _cloud(d, x, y, S, 1, GRAY)
         if code >= 45:
@@ -224,7 +226,7 @@ def _sun(d, x, y, S, r=13):
         d.line([(x1 * S, y1 * S), (x2 * S, y2 * S)], fill=INK, width=int(3 * S))
 
 def _moon(d, x, y, S, r=15):
-    d.ellipse([((x - r) * S, (y - r) * S), ((x + r) * S, (y + r) * S)], fill=MID)
+    d.ellipse([((x - r) * S, (y - r) * S), ((x + r) * S, (y + r) * S)], fill=GRAY)
     rr = r * 0.92; cx = x + r * 0.5; cy = y - r * 0.25
     d.ellipse([((cx - rr) * S, (cy - rr) * S), ((cx + rr) * S, (cy + rr) * S)], fill=WHITE)
 
@@ -240,9 +242,9 @@ def _precip(d, x, y, S, n, dots):
     for k in range(n):
         rx = x - 10 + k * 10
         if dots:
-            d.ellipse([((rx - 2) * S, (y + 18) * S), ((rx + 2) * S, (y + 22) * S)], fill=MID)
+            d.ellipse([((rx - 2) * S, (y + 18) * S), ((rx + 2) * S, (y + 22) * S)], fill=INK)
         else:
-            d.line([(rx * S, (y + 16) * S), ((rx - 4) * S, (y + 26) * S)], fill=MID, width=int(3 * S))
+            d.line([(rx * S, (y + 16) * S), ((rx - 4) * S, (y + 26) * S)], fill=INK, width=int(3 * S))
 
 def _snow(d, x, y, S, n):
     f = font(False, 16)
