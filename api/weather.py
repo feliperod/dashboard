@@ -109,12 +109,17 @@ def fetch_forecast():
     return {"points": pts, "updated": updated}
 
 
+FORCE_MIN_AGE = 60         # a forced refresh refetches only data older than this
+
 _cache = {"at": 0.0, "data": None}
 
 
-def cached_forecast():
+def cached_forecast(force=False):
+    """force=True (from ?refresh=1) refetches unless the data is under a minute
+    old, so the public URL cannot be used to flood MET Norway."""
     now = time.time()
-    if _cache["data"] is not None and now - _cache["at"] < CACHE_TTL:
+    ttl = FORCE_MIN_AGE if force else CACHE_TTL
+    if _cache["data"] is not None and now - _cache["at"] < ttl:
         return _cache["data"]
     try:
         data = fetch_forecast()
@@ -126,9 +131,9 @@ def cached_forecast():
     return data
 
 
-def home_weather(now=None):
+def home_weather(now=None, force=False):
     """Data for the panel, computed for 'now' from the cached forecast."""
-    fc = cached_forecast()
+    fc = cached_forecast(force)
     now = now or datetime.now(TZ)
     pts = [p for p in fc["points"] if p["t"] > now - timedelta(hours=1)]
     if not pts:

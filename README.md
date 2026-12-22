@@ -8,6 +8,8 @@ as a PNG on every request. No phone, no local network.
 - `/kindle.png?rot=none` -> landscape preview (1680x1264)
 - `&lead=N` -> show the clock N seconds ahead (0-55), so a Kindle that
   fetches a few seconds before the minute turns shows the new minute on time
+- `?refresh=1` -> fetch the weather now instead of waiting for the 30-minute
+  cache (at most once a minute); the Kindle picks it up on its next pull
 
 Weather: MET Norway Locationforecast (free, no key), fetched at most every
 30 minutes per warm instance; the current values are interpolated between the hourly
