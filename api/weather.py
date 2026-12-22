@@ -118,6 +118,8 @@ def fetch_forecast():
 
 MIN_AGE = 60               # never refetch data younger than this
 EXPIRES_MARGIN = 15        # seconds after MET's Expires before refetching
+STALE_AFTER = 60 * 60      # MET publishes about hourly: older data is stale
+STALE_RETRY = 2 * 60       # how often to retry while the data is stale
 
 _cache = {"at": 0.0, "data": None}
 
@@ -128,6 +130,12 @@ def _fresh_until(at, data):
     until = at + CACHE_TTL
     if data.get("expires"):
         until = min(until, data["expires"] + EXPIRES_MARGIN)
+    # A MET server can still hand out the previous run, with a fresh Expires,
+    # just after a new one is published: if the run is over STALE_AFTER old,
+    # try again soon instead of keeping it for up to CACHE_TTL.
+    upd = data.get("updated")
+    if upd is not None and at - upd.timestamp() > STALE_AFTER:
+        until = min(until, at + STALE_RETRY)
     return max(until, at + MIN_AGE)
 
 
@@ -146,7 +154,16 @@ def cached_forecast(force=False):
         if _cache["data"] is not None:   # keep showing the last good forecast
             return _cache["data"]
         raise
+    old = _cache["data"]
+    if (old is not None and old.get("updated") and data.get("updated")
+            and data["updated"] < old["updated"]):
+        # a lagging MET server answered with an older run: keep the newer one
+        # and check again in a minute
+        data = dict(old, expires=now)
     _cache["at"] = now; _cache["data"] = data
+    upd = data["updated"].strftime("%H:%M") if data.get("updated") else "?"
+    print("weather fetch: MET run %s, next check in %ds"
+          % (upd, _fresh_until(now, data) - now))   # shows in the Vercel logs
     return data
 
 
