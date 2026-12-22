@@ -5,7 +5,7 @@ The forecast is refetched just after MET's Expires time (when its next run is
 due), at most 30 minutes apart, and kept on the warm serverless instance. Each request then reads the current values from it, interpolating
 between the hourly points, so the panel keeps moving between fetches.
 Pure stdlib."""
-import json, math, os, ssl, time, urllib.request
+import gzip, json, math, os, ssl, time, urllib.request
 from email.utils import parsedate_to_datetime
 from datetime import datetime, timedelta, timezone
 
@@ -81,9 +81,17 @@ def sun_times(day, lat=LAT, lon=LON):
 
 def _getj(url, timeout=15):
     """JSON body and the response's Expires time (epoch seconds, or None)."""
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    # MET's cache keeps a separate copy per Accept / Accept-Encoding header and
+    # each copy expires on its own. Send what browsers and curl send, the most
+    # requested copy: with no Accept header urllib hit a copy that kept an
+    # hour-old run for half an hour. gzip is what MET asks clients to accept.
+    req = urllib.request.Request(url, headers={
+        "User-Agent": UA, "Accept": "*/*", "Accept-Encoding": "gzip"})
     with urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context()) as r:
-        body = json.loads(r.read())
+        raw = r.read()
+        if r.headers.get("Content-Encoding") == "gzip":
+            raw = gzip.decompress(raw)
+        body = json.loads(raw)
         try:
             expires = parsedate_to_datetime(r.headers["Expires"]).timestamp()
         except Exception:
