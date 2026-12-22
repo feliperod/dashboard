@@ -1,7 +1,7 @@
 """Copenhagen weather for the e-ink image, from MET Norway's Locationforecast
 (free, no key; limits are per app, identified by the User-Agent, not per IP).
 
-The forecast is fetched at most once an hour and kept on the warm serverless
+The forecast is fetched at most every 30 minutes and kept on the warm serverless
 instance. Each request then reads the current values from it, interpolating
 between the hourly points, so the panel keeps moving between fetches.
 Pure stdlib."""
@@ -22,7 +22,7 @@ URL = ("https://api.met.no/weatherapi/locationforecast/2.0/complete"
 # (a website or an email). Set MET_USER_AGENT in the Vercel project to add one.
 UA = os.environ.get("MET_USER_AGENT", "HomeDash/1.0 (wall Kindle dashboard)")
 
-CACHE_TTL = 60 * 60        # fetch the forecast at most once an hour
+CACHE_TTL = 30 * 60        # fetch the forecast at most every 30 minutes
 
 # MET symbol (without _day/_night) -> (WMO-style code used by the glyphs, label)
 SYMBOLS = {

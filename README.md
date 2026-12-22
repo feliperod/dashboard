@@ -9,8 +9,8 @@ as a PNG on every request. No phone, no local network.
 - `&lead=N` -> show the clock N seconds ahead (0-55), so a Kindle that
   fetches a few seconds before the minute turns shows the new minute on time
 
-Weather: MET Norway Locationforecast (free, no key), fetched at most once an
-hour per warm instance; the current values are interpolated between the hourly
+Weather: MET Norway Locationforecast (free, no key), fetched at most every
+30 minutes per warm instance; the current values are interpolated between the hourly
 points on every request. Feels like is MET's apparent temperature (wind chill
 in the cold). MET's terms ask for a User-Agent with a contact: set
 `MET_USER_AGENT` in the Vercel project, e.g. `HomeDash/1.0 you@example.com`.
