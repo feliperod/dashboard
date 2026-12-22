@@ -123,7 +123,7 @@ def fetch_open_meteo():
     q = {"latitude": "%.4f" % LAT, "longitude": "%.4f" % LON,
          "hourly": ",".join(OM_VARS), "models": ",".join(OM_MODELS),
          "wind_speed_unit": "ms", "timezone": "Europe/Copenhagen",
-         "past_hours": 1, "forecast_hours": 26}
+         "daily": "sunrise,sunset", "past_hours": 1, "forecast_hours": 26}
     if OM_KEY:
         q["apikey"] = OM_KEY
     url = "https://%s/v1/forecast?%s" % (OM_HOST, urllib.parse.urlencode(q))
@@ -139,7 +139,8 @@ def fetch_open_meteo():
         except Exception:
             reason = ""
         raise RuntimeError("Open-Meteo HTTP %s %s" % (e.code, reason))
-    h = json.loads(raw)["hourly"]
+    body = json.loads(raw)
+    h = body["hourly"]
 
     def vals(var, i):
         return [h[var + "_" + m][i] for m in OM_MODELS
@@ -164,7 +165,19 @@ def fetch_open_meteo():
                     "code": code, "label": WCODE.get(code, "")})
     if not pts:
         raise RuntimeError("Open-Meteo returned no data")
-    return {"points": pts, "updated": datetime.now(TZ), "expires": None, "source": "om"}
+    # sunrise / sunset for the coming days, from the first model that has them
+    sun = {}
+    dl = body.get("daily", {})
+    for m in OM_MODELS:
+        rises, sets = dl.get("sunrise_" + m), dl.get("sunset_" + m)
+        if rises and sets:
+            for day, r_, s_ in zip(dl["time"], rises, sets):
+                if r_ and s_:
+                    sun[day] = (datetime.fromisoformat(r_).replace(tzinfo=TZ),
+                                datetime.fromisoformat(s_).replace(tzinfo=TZ))
+            break
+    return {"points": pts, "updated": datetime.now(TZ), "expires": None,
+            "source": "om", "sun": sun}
 
 
 def fetch_met():
@@ -280,7 +293,9 @@ def home_weather(now=None, force=False):
     hours = [p["t"].hour for p in win]
     cond = [p["code"] for p in win]
 
-    rise, sset = sun_times(now.date())
+    # sun times from Open-Meteo; computed locally only when it gave none
+    # (MET Norway fallback, or a day past the ones in the response)
+    rise, sset = fc.get("sun", {}).get(now.date().isoformat()) or sun_times(now.date())
     summary = ""
     wet = [i for i in range(1, len(win)) if cond[i] >= 51]
     if wet:

@@ -14,7 +14,8 @@ as a PNG on every request. No phone, no local network.
 Weather: Open-Meteo, the mean of three models (DMI, ICON, ECMWF) in one call,
 cached for 30 minutes per warm instance; the current values are interpolated
 between the hourly points on every request. Feels like is the wind chill of
-the mean temperature and wind. The free Open-Meteo API is limited per IP (about
+the mean temperature and wind. Sunrise and sunset come from the same call
+(computed locally only when MET Norway is standing in). The free Open-Meteo API is limited per IP (about
 10,000 calls a day) and Vercel shares IPs: if it fails, MET Norway is used and
 the panel shows "(MET)" after the update time. To use the paid Open-Meteo API,
 set `OPEN_METEO_API_KEY` in the Vercel project. MET's terms ask for a
