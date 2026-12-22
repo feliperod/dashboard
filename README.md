@@ -11,8 +11,9 @@ as a PNG on every request. No phone, no local network.
 - `?refresh=1` -> fetch the weather now instead of waiting for the 30-minute
   cache (at most once a minute); the Kindle picks it up on its next pull
 
-Weather: MET Norway Locationforecast (free, no key), fetched at most every
-30 minutes per warm instance; the current values are interpolated between the hourly
+Weather: MET Norway Locationforecast (free, no key), refetched just after the
+Expires time MET sends (when its next forecast is due), at most 30 minutes
+apart, per warm instance; the current values are interpolated between the hourly
 points on every request. Feels like is MET's apparent temperature (wind chill
 in the cold). MET's terms ask for a User-Agent with a contact: set
 `MET_USER_AGENT` in the Vercel project, e.g. `HomeDash/1.0 you@example.com`.

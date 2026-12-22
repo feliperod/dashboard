@@ -1,11 +1,12 @@
 """Copenhagen weather for the e-ink image, from MET Norway's Locationforecast
 (free, no key; limits are per app, identified by the User-Agent, not per IP).
 
-The forecast is fetched at most every 30 minutes and kept on the warm serverless
-instance. Each request then reads the current values from it, interpolating
+The forecast is refetched just after MET's Expires time (when its next run is
+due), at most 30 minutes apart, and kept on the warm serverless instance. Each request then reads the current values from it, interpolating
 between the hourly points, so the panel keeps moving between fetches.
 Pure stdlib."""
 import json, math, os, ssl, time, urllib.request
+from email.utils import parsedate_to_datetime
 from datetime import datetime, timedelta, timezone
 
 try:
@@ -79,14 +80,20 @@ def sun_times(day, lat=LAT, lon=LON):
 
 
 def _getj(url, timeout=15):
+    """JSON body and the response's Expires time (epoch seconds, or None)."""
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     with urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context()) as r:
-        return json.loads(r.read())
+        body = json.loads(r.read())
+        try:
+            expires = parsedate_to_datetime(r.headers["Expires"]).timestamp()
+        except Exception:
+            expires = None
+    return body, expires
 
 
 def fetch_forecast():
     """Hourly points from MET Norway: list of dicts with local time 't'."""
-    d = _getj(URL)
+    d, expires = _getj(URL)
     pts = []
     for e in d["properties"]["timeseries"]:
         nxt = e["data"].get("next_1_hours")
@@ -106,21 +113,33 @@ def fetch_forecast():
     updated = d["properties"]["meta"].get("updated_at")
     if updated:
         updated = datetime.fromisoformat(updated.replace("Z", "+00:00")).astimezone(TZ)
-    return {"points": pts, "updated": updated}
+    return {"points": pts, "updated": updated, "expires": expires}
 
 
-FORCE_MIN_AGE = 60         # a forced refresh refetches only data older than this
+MIN_AGE = 60               # never refetch data younger than this
+EXPIRES_MARGIN = 15        # seconds after MET's Expires before refetching
 
 _cache = {"at": 0.0, "data": None}
+
+
+def _fresh_until(at, data):
+    """MET's Expires header says when its next forecast is due: refetch just
+    after it, but never later than CACHE_TTL nor sooner than MIN_AGE."""
+    until = at + CACHE_TTL
+    if data.get("expires"):
+        until = min(until, data["expires"] + EXPIRES_MARGIN)
+    return max(until, at + MIN_AGE)
 
 
 def cached_forecast(force=False):
     """force=True (from ?refresh=1) refetches unless the data is under a minute
     old, so the public URL cannot be used to flood MET Norway."""
     now = time.time()
-    ttl = FORCE_MIN_AGE if force else CACHE_TTL
-    if _cache["data"] is not None and now - _cache["at"] < ttl:
-        return _cache["data"]
+    data = _cache["data"]
+    if data is not None:
+        until = _cache["at"] + MIN_AGE if force else _fresh_until(_cache["at"], data)
+        if now < until:
+            return data
     try:
         data = fetch_forecast()
     except Exception:
