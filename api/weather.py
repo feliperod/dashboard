@@ -1,11 +1,15 @@
-"""Copenhagen weather for the e-ink image, from MET Norway's Locationforecast
-(free, no key; limits are per app, identified by the User-Agent, not per IP).
+"""Copenhagen weather for the e-ink image.
 
-The forecast is refetched just after MET's Expires time (when its next run is
-due), at most 30 minutes apart, and kept on the warm serverless instance. Each request then reads the current values from it, interpolating
-between the hourly points, so the panel keeps moving between fetches.
-Pure stdlib."""
-import gzip, json, math, os, ssl, time, urllib.request
+Main source: Open-Meteo, the mean of three models (DMI, ICON, ECMWF) in one
+call; feels like is the wind chill of that mean. The free Open-Meteo API is
+limited per IP and Vercel shares IPs: set OPEN_METEO_API_KEY to use the paid
+API instead. If Open-Meteo fails, MET Norway's Locationforecast is used.
+
+The forecast is kept on the warm serverless instance for up to 30 minutes
+(MET: until just after its Expires time). Each request reads the current
+values from it, interpolating between the hourly points. Pure stdlib."""
+import gzip, json, math, os, ssl, time, urllib.error, urllib.parse, urllib.request
+from collections import Counter
 from email.utils import parsedate_to_datetime
 from datetime import datetime, timedelta, timezone
 
@@ -24,6 +28,21 @@ URL = ("https://api.met.no/weatherapi/locationforecast/2.0/complete"
 UA = os.environ.get("MET_USER_AGENT", "HomeDash/1.0 (wall Kindle dashboard)")
 
 CACHE_TTL = 30 * 60        # fetch the forecast at most every 30 minutes
+
+# Open-Meteo: free API, or the paid one when a key is set
+OM_KEY = os.environ.get("OPEN_METEO_API_KEY", "").strip()
+OM_HOST = "customer-api.open-meteo.com" if OM_KEY else "api.open-meteo.com"
+OM_MODELS = ["dmi_seamless", "icon_seamless", "ecmwf_ifs025"]   # DMI first: tie-break
+OM_VARS = ["temperature_2m", "relative_humidity_2m", "wind_speed_10m",
+           "wind_gusts_10m", "weather_code"]
+OM_UA = "HomeDash/1.0"     # no contact needed; the MET one may hold an email
+
+WCODE = {0: "Clear", 1: "Mainly clear", 2: "Partly cloudy", 3: "Cloudy", 45: "Fog",
+         48: "Fog", 51: "Light drizzle", 53: "Drizzle", 55: "Drizzle", 56: "Drizzle",
+         57: "Drizzle", 61: "Light rain", 63: "Rain", 65: "Heavy rain", 66: "Rain",
+         67: "Rain", 71: "Light snow", 73: "Snow", 75: "Heavy snow", 77: "Snow",
+         80: "Showers", 81: "Showers", 82: "Heavy showers", 85: "Snow showers",
+         86: "Snow showers", 95: "Thunder", 96: "Thunder", 99: "Thunder"}
 
 # MET symbol (without _day/_night) -> (WMO-style code used by the glyphs, label)
 SYMBOLS = {
@@ -99,7 +118,56 @@ def _getj(url, timeout=15):
     return body, expires
 
 
-def fetch_forecast():
+def fetch_open_meteo():
+    """Hourly points, each the mean of the OM_MODELS, from the current hour."""
+    q = {"latitude": "%.4f" % LAT, "longitude": "%.4f" % LON,
+         "hourly": ",".join(OM_VARS), "models": ",".join(OM_MODELS),
+         "wind_speed_unit": "ms", "timezone": "Europe/Copenhagen",
+         "past_hours": 1, "forecast_hours": 26}
+    if OM_KEY:
+        q["apikey"] = OM_KEY
+    url = "https://%s/v1/forecast?%s" % (OM_HOST, urllib.parse.urlencode(q))
+    req = urllib.request.Request(url, headers={"User-Agent": OM_UA, "Accept-Encoding": "gzip"})
+    try:
+        with urllib.request.urlopen(req, timeout=15, context=ssl.create_default_context()) as r:
+            raw = r.read()
+            if r.headers.get("Content-Encoding") == "gzip":
+                raw = gzip.decompress(raw)
+    except urllib.error.HTTPError as e:     # e.g. 429 when the daily limit is hit
+        try:
+            reason = json.loads(e.read()).get("reason", "")
+        except Exception:
+            reason = ""
+        raise RuntimeError("Open-Meteo HTTP %s %s" % (e.code, reason))
+    h = json.loads(raw)["hourly"]
+
+    def vals(var, i):
+        return [h[var + "_" + m][i] for m in OM_MODELS
+                if h.get(var + "_" + m) and h[var + "_" + m][i] is not None]
+
+    def mean(var, i):
+        v = vals(var, i)
+        return sum(v) / len(v) if v else None
+
+    pts = []
+    for i, ts in enumerate(h["time"]):
+        temp = mean("temperature_2m", i)
+        if temp is None:
+            continue
+        wind = mean("wind_speed_10m", i) or 0.0
+        codes = vals("weather_code", i)
+        # most common code across the models; on a tie the first model's
+        code = max(codes, key=lambda c: (Counter(codes)[c], -codes.index(c))) if codes else 3
+        pts.append({"t": datetime.fromisoformat(ts).replace(tzinfo=TZ), "temp": temp,
+                    "feels": wind_chill(temp, wind), "rh": mean("relative_humidity_2m", i),
+                    "wind": wind, "gust": mean("wind_gusts_10m", i),
+                    "code": code, "label": WCODE.get(code, "")})
+    if not pts:
+        raise RuntimeError("Open-Meteo returned no data")
+    return {"points": pts, "updated": datetime.now(TZ), "expires": None, "source": "om"}
+
+
+def fetch_met():
     """Hourly points from MET Norway: list of dicts with local time 't'."""
     d, expires = _getj(URL)
     pts = []
@@ -121,13 +189,23 @@ def fetch_forecast():
     updated = d["properties"]["meta"].get("updated_at")
     if updated:
         updated = datetime.fromisoformat(updated.replace("Z", "+00:00")).astimezone(TZ)
-    return {"points": pts, "updated": updated, "expires": expires}
+    return {"points": pts, "updated": updated, "expires": expires, "source": "met"}
+
+
+def fetch_forecast():
+    """Open-Meteo, or MET Norway if Open-Meteo fails."""
+    try:
+        return fetch_open_meteo()
+    except Exception as e:
+        print("weather: Open-Meteo failed (%s), using MET Norway" % e)
+        return dict(fetch_met(), fallback=True)
 
 
 MIN_AGE = 60               # never refetch data younger than this
 EXPIRES_MARGIN = 15        # seconds after MET's Expires before refetching
 STALE_AFTER = 60 * 60      # MET publishes about hourly: older data is stale
 STALE_RETRY = 2 * 60       # how often to retry while the data is stale
+FALLBACK_RETRY = 10 * 60   # how soon to try Open-Meteo again after it failed
 
 _cache = {"at": 0.0, "data": None}
 
@@ -136,6 +214,8 @@ def _fresh_until(at, data):
     """MET's Expires header says when its next forecast is due: refetch just
     after it, but never later than CACHE_TTL nor sooner than MIN_AGE."""
     until = at + CACHE_TTL
+    if data.get("source") != "met":
+        return max(until, at + MIN_AGE)
     if data.get("expires"):
         until = min(until, data["expires"] + EXPIRES_MARGIN)
     # A MET server can still hand out the previous run, with a fresh Expires,
@@ -144,6 +224,8 @@ def _fresh_until(at, data):
     upd = data.get("updated")
     if upd is not None and at - upd.timestamp() > STALE_AFTER:
         until = min(until, at + STALE_RETRY)
+    if data.get("fallback"):   # Open-Meteo just failed: give it 10 minutes
+        until = max(until, at + FALLBACK_RETRY)
     return max(until, at + MIN_AGE)
 
 
@@ -163,15 +245,17 @@ def cached_forecast(force=False):
             return _cache["data"]
         raise
     old = _cache["data"]
-    if (old is not None and old.get("updated") and data.get("updated")
+    if (old is not None and old.get("source") == data.get("source") == "met"
+            and old.get("updated") and data.get("updated")
             and data["updated"] < old["updated"]):
         # a lagging MET server answered with an older run: keep the newer one
         # and check again in a minute
         data = dict(old, expires=now)
     _cache["at"] = now; _cache["data"] = data
     upd = data["updated"].strftime("%H:%M") if data.get("updated") else "?"
-    print("weather fetch: MET run %s, next check in %ds"
-          % (upd, _fresh_until(now, data) - now))   # shows in the Vercel logs
+    print("weather fetch: %s %s, next check in %ds"     # shows in the Vercel logs
+          % ("MET run" if data.get("source") == "met" else "Open-Meteo at", upd,
+             _fresh_until(now, data) - now))
     return data
 
 
@@ -217,7 +301,10 @@ def home_weather(now=None, force=False):
         windline += " \u00b7 gusts %d" % round(gust)
 
     hm = lambda t: t.strftime("%H:%M") if t else "--:--"
-    return {"updated": hm(fc["updated"]) if fc["updated"] else "",
+    stamp = hm(fc["updated"]) if fc["updated"] else ""
+    if fc.get("source") == "met":
+        stamp += " (MET)"      # Open-Meteo failed: the panel shows the fallback
+    return {"updated": stamp,
             "temp": round(lerp("temp")), "feels": round(lerp("feels")),
             "cond": p0["label"], "summary": summary, "wind": windline,
             "humidity": round(lerp("rh")) if lerp("rh") is not None else "--",
